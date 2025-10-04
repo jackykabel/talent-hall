@@ -1,0 +1,35 @@
+{
+  "name": "talent-hall",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.4",
+    "@google-cloud/aiplatform": "^4.1.0",
+    "@google-cloud/vertexai": "^1.10.0",
+    "@google/genai": "^1.4.0",
+    "google-auth-library": "^9.14.1",
+    "class-variance-authority": "^0.7.0",
+    "clsx": "^2.1.1",
+    "next": "15.0.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "recharts": "^2.12.7",
+    "tailwind-merge": "^2.5.2"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "autoprefixer": "^10.4.20",
+    "eslint": "^8.57.0",
+    "eslint-config-next": "15.0.0",
+    "postcss": "^8.4.47",
+    "supabase": "^2.48.3",
+    "tailwindcss": "^3.4.13",
+    "typescript": "^5.6.2"
+  }
+}
