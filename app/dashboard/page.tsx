@@ -25,8 +25,12 @@ type Application = {
   within_target?: boolean | null
   has_greeting?: boolean | null
   has_cta?: boolean | null
-  evidence?: Array<{ quote: string; dimension: 'clarity'|'persuasion'|'empathy' }>
-  reasons?: { clarity?: string[]; persuasion?: string[]; empathy?: string[] }
+  evidence?: Array<{ quote: string; dimension: string }>
+  reasons?: Record<string, any>
+  subscores?: Record<string, number> | null
+  rubric?: any
+  signals_coverage?: number | null
+  signals_matched?: string[] | null
 }
 
 export default function DashboardPage() {
@@ -78,7 +82,7 @@ export default function DashboardPage() {
     return { border: 'border-rose-300', chip: 'bg-rose-100 text-rose-800' }
   }
 
-  function highlightEvidence(text: string, evidence?: Array<{ quote: string; dimension: string }>) {
+  function highlightEvidence(text: string, evidence?: Array<{ quote: string; dimension: string }>, dimensionColor?: Record<string, string>) {
     if (!evidence || evidence.length === 0) return text
     let result = text
     // naive replace with span wrappers; do shortest-first to avoid nesting issues
@@ -88,7 +92,7 @@ export default function DashboardPage() {
     for (const ev of sorted) {
       const safeQuote = ev.quote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       const re = new RegExp(safeQuote, 'i')
-      const color = ev.dimension === 'clarity' ? 'bg-sky-100' : ev.dimension === 'persuasion' ? 'bg-amber-100' : 'bg-emerald-100'
+      const color = (dimensionColor && dimensionColor[ev.dimension]) ? dimensionColor[ev.dimension] : 'bg-gray-100'
       result = result.replace(re, (m) => `<span class=\"${color}\">${m}</span>`)
     }
     return (
@@ -96,18 +100,66 @@ export default function DashboardPage() {
     )
   }
 
-  const averages = React.useMemo(() => {
+  const allDimensionKeys = React.useMemo(() => {
+    if (!applications || applications.length === 0) return []
+    let hasDynamic = false
+    const dynamicSet = new Set<string>()
+    const legacySet = new Set<string>()
+
+    for (const a of applications) {
+      const subs = (a as any)?.subscores || (a?.reasons as any)?.subscores || null
+      if (subs && typeof subs === 'object' && Object.keys(subs).length > 0) {
+        hasDynamic = true
+        Object.keys(subs).forEach(k => dynamicSet.add(k))
+      } else {
+        if (typeof a.clarity === 'number') legacySet.add('clarity')
+        if (typeof a.persuasion === 'number') legacySet.add('technical_accuracy')
+        if (typeof a.empathy === 'number') legacySet.add('empathy')
+      }
+    }
+
+    if (hasDynamic) {
+      // Only show dynamic subscores; ignore legacy keys to avoid duplicates
+      return Array.from(dynamicSet)
+    }
+
+    // Fallback to legacy-only keys
+    return Array.from(legacySet)
+  }, [applications])
+
+  const dynamicAverages = React.useMemo(() => {
+    if (!applications || applications.length === 0) return null
+    const sums: Record<string, { sum: number; n: number }> = {}
+    for (const a of applications) {
+      const subs = (a as any)?.subscores || (a?.reasons as any)?.subscores || null
+      if (subs && typeof subs === 'object') {
+        for (const [k, v] of Object.entries(subs)) {
+          const num = typeof v === 'number' ? v : null
+          if (num == null) continue
+          if (!sums[k]) sums[k] = { sum: 0, n: 0 }
+          sums[k].sum += num
+          sums[k].n += 1
+        }
+      }
+    }
+    const keys = Object.keys(sums)
+    if (keys.length === 0) return null
+    const denom = applications.length || 1
+    return keys.map(k => ({ metric: k, value: Number(((sums[k].sum / denom) || 0).toFixed(2)) }))
+  }, [applications])
+
+  const legacyAverages = React.useMemo(() => {
     if (!applications || applications.length === 0) return null
     const nums = applications.reduce(
       (acc, a) => {
-        if (typeof a.clarity === 'number') { acc.c++; acc.clarity += a.clarity }
-        if (typeof a.persuasion === 'number') { acc.c++; acc.persuasion += a.persuasion }
-        if (typeof a.empathy === 'number') { acc.c++; acc.empathy += a.empathy }
+        if (typeof a.clarity === 'number') { acc.clarity += a.clarity }
+        if (typeof a.persuasion === 'number') { acc.persuasion += a.persuasion }
+        if (typeof a.empathy === 'number') { acc.empathy += a.empathy }
         return acc
       },
-      { c: 0, clarity: 0, persuasion: 0, empathy: 0 }
+      { clarity: 0, persuasion: 0, empathy: 0 }
     )
-    const denom = applications.length
+    const denom = applications.length || 1
     return {
       clarity: nums.clarity / denom || 0,
       persuasion: nums.persuasion / denom || 0,
@@ -116,13 +168,25 @@ export default function DashboardPage() {
   }, [applications])
 
   const radarData = React.useMemo(() => {
-    if (!averages) return []
-    return [
-      { metric: 'Clarity', value: Number(averages.clarity?.toFixed(2)) },
-      { metric: 'Persuasion', value: Number(averages.persuasion?.toFixed(2)) },
-      { metric: 'Empathy', value: Number(averages.empathy?.toFixed(2)) },
-    ]
-  }, [averages])
+    if (dynamicAverages && dynamicAverages.length > 0) {
+      return dynamicAverages.map(d => ({ metric: d.metric, value: d.value }))
+    }
+    if (legacyAverages) {
+      return [
+        { metric: 'clarity', value: Number(legacyAverages.clarity?.toFixed(2)) },
+        { metric: 'persuasion', value: Number(legacyAverages.persuasion?.toFixed(2)) },
+        { metric: 'empathy', value: Number(legacyAverages.empathy?.toFixed(2)) },
+      ]
+    }
+    return []
+  }, [dynamicAverages, legacyAverages])
+
+  const palette = ['bg-sky-100','bg-amber-100','bg-emerald-100','bg-purple-100','bg-rose-100','bg-indigo-100','bg-teal-100','bg-cyan-100']
+  const dimensionColor = React.useMemo(() => {
+    const map: Record<string, string> = {}
+    allDimensionKeys.forEach((k, i) => { map[k] = palette[i % palette.length] })
+    return map
+  }, [allDimensionKeys])
 
   const filteredApps = React.useMemo(() => {
     if (!applications) return []
@@ -144,6 +208,8 @@ export default function DashboardPage() {
       has_greeting: a.has_greeting ? 'yes' : 'no',
       has_cta: a.has_cta ? 'yes' : 'no',
       rationale: (a.rationale || '').replace(/\n/g, ' '),
+      signals_coverage: (typeof a.signals_coverage === 'number') ? a.signals_coverage : '',
+      signals_matched: Array.isArray(a.signals_matched) ? a.signals_matched.join(' | ') : '',
     }))
     const headers = Object.keys(rows[0] || { id: '', candidate_name: '', score: '' })
     const csv = [headers.join(','), ...rows.map(r => headers.map(h => {
@@ -196,7 +262,7 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <div className="rounded-xl bg-gradient-to-r from-violet-600 via-fuchsia-500 to-rose-500 p-6 text-white shadow-sm">
         <div className="flex items-center justify-between">
-          <h1 className="text-3xl font-bold">SDR Candidate Leaderboard</h1>
+          <h1 className="text-3xl font-bold">Candidate Leaderboard</h1>
           <div className="flex items-center gap-2">
             <button onClick={exportCsv} className="inline-flex items-center rounded-md bg-white/10 px-3 py-2 text-sm font-medium hover:bg-white/20">Export CSV</button>
             <Link href="/" className="inline-flex items-center rounded-md bg-white px-3 py-2 text-sm font-medium text-violet-700 hover:bg-white/90">
@@ -239,7 +305,7 @@ export default function DashboardPage() {
 
       {!loading && applications && applications.length > 0 && (
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+          {/* <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
             <h2 className="mb-2 text-lg font-semibold">Average Subscores</h2>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
@@ -258,7 +324,7 @@ export default function DashboardPage() {
                 </RadarChart>
               </ResponsiveContainer>
             </div>
-          </div>
+          </div> */}
           <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
             <h2 className="mb-2 text-lg font-semibold">Top Scores</h2>
             <div className="h-64">
@@ -279,7 +345,7 @@ export default function DashboardPage() {
               </ResponsiveContainer>
             </div>
           </div>
-          <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+          {/* <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
             <h2 className="mb-2 text-lg font-semibold">150-word Compliance</h2>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
@@ -292,7 +358,7 @@ export default function DashboardPage() {
                 </BarChart>
               </ResponsiveContainer>
             </div>
-          </div>
+          </div> */}
           <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
             <h2 className="mb-2 text-lg font-semibold">Word Count Distribution</h2>
             <div className="h-64">
@@ -331,42 +397,62 @@ export default function DashboardPage() {
                 {app.has_greeting && (<span className="rounded-full bg-sky-100 px-2 py-1 text-xs text-sky-800">Greeting</span>)}
                 {app.has_cta && (<span className="rounded-full bg-fuchsia-100 px-2 py-1 text-xs text-fuchsia-800">CTA</span>)}
                 {typeof app.word_count === 'number' && (<span className="rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-800">{app.word_count} words</span>)}
+                {typeof app.signals_coverage === 'number' && (
+                  <span className="rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-900">Signals {(app.signals_coverage*100).toFixed(0)}%</span>
+                )}
               </div>
 
               {/* Body: single-column layout */}
               <div className="mt-4 space-y-4">
                 {/* Scores + reasons */}
                 <div className="space-y-3">
-                  {(app.clarity != null || app.persuasion != null || app.empathy != null) && (
-                    <details open className="rounded-md border border-gray-200 p-3">
-                      <summary className="cursor-pointer text-sm font-medium text-gray-700">Subscores</summary>
-                      <div className="mt-2 space-y-2">
-                        {[{k:'Clarity',v:app.clarity,color:'bg-sky-500'}, {k:'Persuasion',v:app.persuasion,color:'bg-amber-500'}, {k:'Empathy',v:app.empathy,color:'bg-emerald-500'}].map((s) => (
-                          <div key={s.k}>
-                            <div className="flex items-center justify-between text-xs"><span className="font-medium text-gray-700">{s.k}</span><span className="text-gray-600">{s.v ?? '—'}/5</span></div>
-                            <div className="h-2 w-full rounded bg-gray-100"><div className={`h-2 rounded ${s.color}`} style={{ width: `${Math.min(100, Math.max(0, ((s.v||0)/5)*100))}%` }} /></div>
+                  {(() => {
+                    const subs: Record<string, number> | null = (app as any)?.subscores || (app?.reasons as any)?.subscores || null
+                    if (subs && Object.keys(subs).length > 0) {
+                      return (
+                        <details open className="rounded-md border border-gray-200 p-3">
+                          <summary className="cursor-pointer text-sm font-medium text-gray-700">Subscores</summary>
+                          <div className="mt-2 space-y-2">
+                            {Object.entries(subs).map(([k,v]) => (
+                              <div key={k}>
+                                <div className="flex items-center justify-between text-xs"><span className="font-medium text-gray-700">{k}</span><span className="text-gray-600">{typeof v === 'number' ? v : '—'}/5</span></div>
+                                <div className="h-2 w-full rounded bg-gray-100"><div className="h-2 rounded bg-violet-500" style={{ width: `${Math.min(100, Math.max(0, (((Number(v)||0)/5)*100)))}%` }} /></div>
+                              </div>
+                            ))}
                           </div>
-                        ))}
-                      </div>
-                    </details>
-                  )}
+                        </details>
+                      )
+                    }
+                    if (app.clarity != null || app.persuasion != null || app.empathy != null) {
+                      return (
+                        <details open className="rounded-md border border-gray-200 p-3">
+                          <summary className="cursor-pointer text-sm font-medium text-gray-700">Subscores</summary>
+                          <div className="mt-2 space-y-2">
+                            {[{k:'clarity',v:app.clarity},{k:'persuasion',v:app.persuasion},{k:'empathy',v:app.empathy}].map((s) => (
+                              <div key={s.k}>
+                                <div className="flex items-center justify-between text-xs"><span className="font-medium text-gray-700">{s.k}</span><span className="text-gray-600">{s.v ?? '—'}/5</span></div>
+                                <div className="h-2 w-full rounded bg-gray-100"><div className="h-2 rounded bg-violet-500" style={{ width: `${Math.min(100, Math.max(0, (((s.v||0) as number)/5)*100))}%` }} /></div>
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      )
+                    }
+                    return null
+                  })()}
 
                   {app.reasons && (
                     <details className="rounded-md border border-gray-200 p-3">
                       <summary className="cursor-pointer text-sm font-medium text-gray-700">Reasons</summary>
                       <div className="mt-2 grid grid-cols-1 gap-3 text-sm">
-                        <div>
-                          <div className="text-xs font-semibold text-gray-600">Clarity</div>
-                          <ul className="mt-1 list-disc pl-5 text-gray-800">{(app.reasons.clarity || []).slice(0,2).map((r,i)=>(<li key={`c-${i}`}>{r}</li>))}</ul>
-                        </div>
-                        <div>
-                          <div className="text-xs font-semibold text-gray-600">Persuasion</div>
-                          <ul className="mt-1 list-disc pl-5 text-gray-800">{(app.reasons.persuasion || []).slice(0,2).map((r,i)=>(<li key={`p-${i}`}>{r}</li>))}</ul>
-                        </div>
-                        <div>
-                          <div className="text-xs font-semibold text-gray-600">Empathy</div>
-                          <ul className="mt-1 list-disc pl-5 text-gray-800">{(app.reasons.empathy || []).slice(0,2).map((r,i)=>(<li key={`e-${i}`}>{r}</li>))}</ul>
-                        </div>
+                        {Object.entries(app.reasons)
+                          .filter(([k,v]) => Array.isArray(v) && ['subscores','rubric'].indexOf(k) === -1)
+                          .map(([k,v]) => (
+                            <div key={k}>
+                              <div className="text-xs font-semibold text-gray-600">{k}</div>
+                              <ul className="mt-1 list-disc pl-5 text-gray-800">{(v as string[]).slice(0,2).map((r,i)=>(<li key={`${k}-${i}`}>{r}</li>))}</ul>
+                            </div>
+                          ))}
                       </div>
                     </details>
                   )}
@@ -400,16 +486,39 @@ export default function DashboardPage() {
                     </details>
                   )}
 
-                  <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-gray-700">
-                    <span>Highlight legend:</span>
-                    <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-800">Clarity</span>
-                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900">Persuasion</span>
-                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-800">Empathy</span>
-                  </div>
+                  {(() => {
+                    const subs: Record<string, number> | null = (app as any)?.subscores || (app?.reasons as any)?.subscores || null
+                    const keys = subs && Object.keys(subs).length > 0
+                      ? Object.keys(subs)
+                      : ['clarity','persuasion','empathy'].filter(k => (app as any)[k] != null)
+                    if (keys.length === 0) return null
+                    const palette = ['bg-sky-100','bg-amber-100','bg-emerald-100','bg-purple-100','bg-rose-100','bg-indigo-100','bg-teal-100','bg-cyan-100']
+                    const colorMap: Record<string, string> = {}
+                    keys.forEach((k, i) => { colorMap[k] = palette[i % palette.length] })
+                    return (
+                      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-gray-700">
+                        <span>Highlight legend:</span>
+                        {keys.map(k => (
+                          <span key={k} className={`rounded px-1.5 py-0.5 ${colorMap[k] || 'bg-gray-100'} text-gray-800`}>{k}</span>
+                        ))}
+                      </div>
+                    )
+                  })()}
 
                   <details className="mt-2">
                     <summary className="cursor-pointer text-sm font-medium text-gray-700">View Submission</summary>
-                    <pre className="mt-2 whitespace-pre-wrap text-sm text-gray-800">{highlightEvidence(app.response_text, app.evidence)}</pre>
+                    {(() => {
+                      const subs: Record<string, number> | null = (app as any)?.subscores || (app?.reasons as any)?.subscores || null
+                      const keys = subs && Object.keys(subs).length > 0
+                        ? Object.keys(subs)
+                        : ['clarity','persuasion','empathy'].filter(k => (app as any)[k] != null)
+                      const palette = ['bg-sky-100','bg-amber-100','bg-emerald-100','bg-purple-100','bg-rose-100','bg-indigo-100','bg-teal-100','bg-cyan-100']
+                      const colorMap: Record<string, string> = {}
+                      keys.forEach((k, i) => { colorMap[k] = palette[i % palette.length] })
+                      return (
+                        <pre className="mt-2 whitespace-pre-wrap text-sm text-gray-800">{highlightEvidence(app.response_text, app.evidence, colorMap)}</pre>
+                      )
+                    })()}
                   </details>
                   {app.challenge_prompt && (
                     <details className="mt-2">

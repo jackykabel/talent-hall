@@ -6,9 +6,9 @@ import { formatPrivateKey } from "../../../lib/utils/formatter";
 export const runtime = 'nodejs'
 
 const CHALLENGE_PROMPT =
-  "A prospect says, 'We already use your competitor and we're happy.' Write the 150-word email you'd send them.";
+  "An internal stakeholder reports intermittent payment failures impacting priority clients; write a 150-word email to the business owner explaining impact, actions, and next steps.";
 const SCORING_RUBRIC =
-  "Score on Clarity (1-5), Persuasion (1-5), and Empathy (1-5).";
+  "Score on Clarity (1-5), Technical Accuracy (1-5), and Empathy (1-5).";
 
 function extractJsonFromString(input: string): string {
   const codeFenceMatch = input.match(/```[a-zA-Z]*\n([\s\S]*?)```/);
@@ -26,6 +26,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const responseText: string | undefined = body?.response_text;
     const challengePromptOverride: string | undefined = body?.challenge_prompt;
+    const rubricInput: any = body?.rubric;
     if (!responseText || typeof responseText !== "string") {
       return new Response(
         JSON.stringify({ error: "Missing or invalid response_text" }),
@@ -70,11 +71,43 @@ export async function POST(req: NextRequest) {
       },
     })
 
+    // Build dynamic rubric
+    type RubricDimension = { key: string; label?: string; description?: string };
+    const defaultDimensions: RubricDimension[] = [
+      { key: 'clarity', label: 'Clarity', description: 'Clear, concise, structured communication.' },
+      { key: 'technical_accuracy', label: 'Technical Accuracy', description: 'Correct use of banking/tech ops concepts and actions.' },
+      { key: 'empathy', label: 'Empathy', description: 'Acknowledges business impact and stakeholder concerns.' },
+    ];
+    const parsedDimensions: RubricDimension[] = Array.isArray(rubricInput?.dimensions)
+      ? rubricInput.dimensions
+          .map((d: any) => ({
+            key: typeof d?.key === 'string' ? d.key.trim() : '',
+            label: typeof d?.label === 'string' ? d.label.trim() : undefined,
+            description: typeof d?.description === 'string' ? d.description.trim() : undefined,
+          }))
+          .filter((d: RubricDimension) => d.key.length > 0)
+      : [];
+    const dimensions: RubricDimension[] = parsedDimensions.length > 0 ? parsedDimensions : defaultDimensions;
+    const weights: Record<string, number> | null = rubricInput && rubricInput.weights && typeof rubricInput.weights === 'object' ? rubricInput.weights as Record<string, number> : null;
+    const successSignals: string[] = Array.isArray(rubricInput?.success_signals)
+      ? rubricInput.success_signals.filter((s: any) => typeof s === 'string' && s.trim().length > 0)
+      : [];
+
+    // If success signals are provided, include a dedicated "signals" dimension unless already present
+    const hasSignalsDimension = dimensions.some(d => d.key === 'signals')
+    const includeSignalsDimension = successSignals.length > 0 && !hasSignalsDimension
+    if (includeSignalsDimension) {
+      dimensions.push({ key: 'signals', label: 'Success Signals', description: 'Coverage and incorporation of the provided success signals via concrete details and actions.' })
+    }
+    const dimensionKeys = dimensions.map(d => d.key);
+
+    const rubricText = `Score each dimension on a 1-5 scale:\n${dimensions.map(d => `- ${d.label || d.key}: ${d.description || ''}`.trim()).join('\n')}${successSignals.length ? `\n\nSuccess signals (non-exhaustive):\n${successSignals.map(s => `- ${s}`).join('\n')}` : ''}${weights ? `\n\nWeighting for final score (sum to 1): ${JSON.stringify(weights)}` : ''}`;
+
     const systemPrompt =
-      'You are an expert hiring assistant. Evaluate the candidate\'s response to the challenge based on the rubric. Return subscores for clarity, persuasion, and empathy (each 1-5). Then compute a final score out of 100. Provide a brief, 2-sentence rationale. Additionally, return: (1) evidence: 2-4 short quotes or snippets from the candidate\'s response that justify your scoring, each tagged with the dimension (clarity/persuasion/empathy); (2) reasons: for each dimension, provide 1-2 concise bullets explaining the score. You MUST respond with ONLY a valid JSON object in the exact format: {"score": number, "rationale": "string", "clarity": number, "persuasion": number, "empathy": number, "evidence": [{"quote": string, "dimension": "clarity"|"persuasion"|"empathy"}], "reasons": {"clarity": string[], "persuasion": string[], "empathy": string[]}}. Do not include any other text or markdown.';
+      'You are an expert hiring assistant for technology operations and support roles in regulated banking environments. Evaluate the candidate\'s response to the challenge based on the rubric. Return subscores for each specified dimension (each 1-5), then compute a final score out of 100 using equal weighting unless weights are provided. If success signals are provided, include a dimension key named "signals" that reflects how well the response addresses those signals. Provide a brief, 2-sentence rationale. Additionally, return: (1) evidence: 2-4 short quotes/snippets from the candidate\'s response that justify your scoring, each tagged with its dimension key (including "signals" when applicable); (2) reasons: for each dimension, provide 1-2 concise bullets explaining the score. You MUST respond with ONLY a valid JSON object in the exact format: {"score": number, "rationale": "string", "subscores": {"<dimensionKey>": number}, "evidence": [{"quote": string, "dimension": "<dimensionKey>"}], "reasons": {"<dimensionKey>": string[]}}. Do not include any other text or markdown.';
 
     const userPrompt =
-      `Challenge:\n${challengePromptOverride || CHALLENGE_PROMPT}\n\nRubric:\n${SCORING_RUBRIC}\n- Return clarity, persuasion, empathy as integers 1-5\n- Return score as 0-100\n- Provide evidence array: 2-4 succinct quotes from the response with a dimension tag\n- Provide reasons: 1-2 bullets per dimension explaining the score\n\nCandidate Response:\n${responseText}\n\nReturn only JSON with keys: score, rationale, clarity, persuasion, empathy, evidence, reasons.`;
+      `Challenge:\n${challengePromptOverride || CHALLENGE_PROMPT}\n\nRubric:\n${rubricText}\n\nInstructions:\n- Return subscores as integers 1-5 per dimension key (${dimensionKeys.join(', ')})\n- Return score as 0-100 (weighted if weights provided, otherwise equal weighting)\n- Provide evidence array: 2-4 succinct quotes from the response with a dimension tag (one of: ${dimensionKeys.join(', ')})\n- Provide reasons: 1-2 bullets per dimension explaining the score\n\nCandidate Response:\n${responseText}\n\nReturn only JSON with keys: score, rationale, subscores, evidence, reasons.`;
 
     const response = await genaiVertexGlobal.models.generateContent({
       model: process.env.GEMINI_2_5_MODEL || "gemini-2.0-flash-001",
@@ -111,12 +144,8 @@ export async function POST(req: NextRequest) {
     }
 
     const score = Number(parsed?.score);
-    const rationale = typeof parsed?.rationale === "string"
-      ? parsed.rationale
-      : "";
-    const clarity = parsed?.clarity != null ? Number(parsed.clarity) : null
-    const persuasion = parsed?.persuasion != null ? Number(parsed.persuasion) : null
-    const empathy = parsed?.empathy != null ? Number(parsed.empathy) : null
+    const rationale = typeof parsed?.rationale === "string" ? parsed.rationale : "";
+    const subscores = parsed?.subscores && typeof parsed.subscores === 'object' ? parsed.subscores as Record<string, number> : null;
     const evidence = Array.isArray(parsed?.evidence) ? parsed.evidence : []
     const reasons = parsed?.reasons && typeof parsed.reasons === 'object' ? parsed.reasons : null
     if (!Number.isFinite(score) || rationale.length === 0) {
@@ -128,6 +157,11 @@ export async function POST(req: NextRequest) {
         { status: 502, headers: { "Content-Type": "application/json" } },
       );
     }
+
+    // Backward-compatible direct fields, when present in subscores
+    const clarity = subscores && typeof subscores['clarity'] === 'number' ? Number(subscores['clarity']) : null;
+    const technical_accuracy = subscores && typeof subscores['technical_accuracy'] === 'number' ? Number(subscores['technical_accuracy']) : null;
+    const empathy = subscores && typeof subscores['empathy'] === 'number' ? Number(subscores['empathy']) : null;
     // additional deterministic metrics from the raw candidate response
     const cleanedResponse = String(responseText || "").trim();
     const words = cleanedResponse.length ? cleanedResponse.split(/\s+/).filter(Boolean) : [];
@@ -137,7 +171,33 @@ export async function POST(req: NextRequest) {
     const has_greeting = /^(\s*)(hi|hello|hey|dear)\b/i.test(cleanedResponse);
     const has_cta = /(schedule|book|call|meet|demo|reply|respond|let\s+me\s+know|connect|talk|chat)/i.test(cleanedResponse);
 
-    return new Response(JSON.stringify({ score, rationale, clarity, persuasion, empathy, word_count, length_delta, within_target, has_greeting, has_cta, evidence, reasons }), {
+    // Deterministic success signal coverage (robust matching)
+    function normalizeText(s: string): string {
+      return s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+    }
+    const STOPWORDS = new Set(['the','a','an','and','or','but','if','then','else','for','of','on','in','to','with','by','at','from','as','is','are','be','been','was','were','it','this','that','these','those','we','you','they','i','our','your','their','about'])
+    function tokenize(s: string): Set<string> {
+      return new Set(normalizeText(s).split(' ').filter(w => w.length >= 4 && !STOPWORDS.has(w)))
+    }
+    const responseTokens = tokenize(cleanedResponse)
+    const matchedSignals = successSignals.length
+      ? successSignals.filter((sig) => {
+          // 1) exact substring (case-insensitive) as strong signal
+          const esc = sig.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+          const re = new RegExp(esc, 'i')
+          if (re.test(cleanedResponse)) return true
+          // 2) token overlap heuristic
+          const sigTokens = tokenize(sig)
+          if (sigTokens.size === 0) return false
+          let overlap = 0
+          for (const t of sigTokens) { if (responseTokens.has(t)) overlap++ }
+          const minNeeded = Math.max(2, Math.ceil(0.5 * sigTokens.size))
+          return overlap >= minNeeded
+        })
+      : []
+    const signals_coverage = successSignals.length ? matchedSignals.length / successSignals.length : null
+
+    return new Response(JSON.stringify({ score, rationale, clarity, technical_accuracy, empathy, subscores, rubric: { dimensions, weights: weights || undefined, success_signals: successSignals.length ? successSignals : undefined }, word_count, length_delta, within_target, has_greeting, has_cta, evidence, reasons, signals_coverage, signals_matched: matchedSignals }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });

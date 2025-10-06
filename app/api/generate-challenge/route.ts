@@ -27,11 +27,11 @@ export async function GET(_req: NextRequest) {
       googleAuthOptions: { credentials: auth.jsonContent!, scopes: ['https://www.googleapis.com/auth/cloud-platform'] },
     })
 
-    const system = 'You generate concise, varied SDR email writing challenges.'
-    const prompt = `Generate one realistic sales email challenge for an SDR candidate.
+    const system = 'You generate concise, varied banking technology operations/support email-writing challenges.'
+    const prompt = `Generate one realistic email-writing challenge for a banking technology operations/support candidate.
 Constraints:
 - One sentence, <= 220 characters
-- Vary scenario (competitor, timing, budget, authority, status quo, security/legal, multi-stakeholder)
+- Vary scenario (incident/outage, payments failure, security/fraud alert, regulatory/audit request, change rollback, data reconciliation, SLA breach, vendor dependency, multi-stakeholder coordination)
 - End with no punctuation besides a period
 Return ONLY the sentence.`
 
