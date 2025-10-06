@@ -86,6 +86,16 @@ export default function AdminPage() {
       if (!r.ok) return
       const data = await r.json()
       if (data?.challenge_prompt) setChallengePrompt(data.challenge_prompt)
+      if (Array.isArray(data?.dimensions) && data.dimensions.length > 0) {
+        const keys = data.dimensions.map((d: any) => d?.key).filter((k: any) => typeof k === 'string' && k)
+        if (keys.length > 0) setDimensionsInput(keys.join(', '))
+      }
+      if (Array.isArray(data?.success_signals) && data.success_signals.length > 0) {
+        setSuccessSignalsInput(data.success_signals.join('\n'))
+      }
+      if (data?.weights && typeof data.weights === 'object') {
+        try { setWeightsInput(JSON.stringify(data.weights)) } catch {}
+      }
     } catch {}
     finally { setGenLoading(false) }
   }
@@ -94,7 +104,17 @@ export default function AdminPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-3xl font-bold">Admin: Challenge & Rubric</h1>
-        <Link href="/" className="inline-flex items-center rounded-md border border-gray-300 px-3 py-2 text-sm font-medium hover:bg-gray-50">Back to Apply</Link>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={handleGenerate} disabled={genLoading} className="inline-flex items-center rounded-md border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-60">
+            {genLoading ? (
+              <span className="inline-flex items-center gap-2">
+                <svg className="h-4 w-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>
+                Generating…
+              </span>
+            ) : 'Generate scaffold'}
+          </button>
+          <Link href="/" className="inline-flex items-center rounded-md border border-gray-300 px-3 py-2 text-sm font-medium hover:bg-gray-50">Back to Apply</Link>
+        </div>
       </div>
 
       {loading && <p>Loading…</p>}
@@ -115,15 +135,7 @@ export default function AdminPage() {
           <div className="md:col-span-2">
             <label className="block text-sm font-medium">Challenge prompt</label>
             <div className="relative">
-              <textarea rows={3} value={challengePrompt} onChange={(e)=>setChallengePrompt(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 pr-24 focus:outline-none focus:ring-2 focus:ring-black" />
-              <div className="absolute right-0 top-0 mt-1 mr-0">
-                <button type="button" onClick={handleGenerate} disabled={genLoading} className="shrink-0 rounded-md border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-60">{genLoading ? (
-                  <span className="inline-flex items-center gap-2">
-                    <svg className="h-4 w-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>
-                    Generating…
-                  </span>
-                ) : 'Generate'}</button>
-              </div>
+              <textarea rows={3} value={challengePrompt} onChange={(e)=>setChallengePrompt(e.target.value)} disabled={genLoading} aria-busy={genLoading} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-black" />
               {genLoading && (
                 <div className="pointer-events-none absolute inset-0 rounded-md bg-white/60">
                   <div className="absolute inset-0 flex items-center justify-center">
@@ -139,15 +151,47 @@ export default function AdminPage() {
           </div>
           <div>
             <label className="block text-sm font-medium">Dimensions (comma-separated)</label>
-            <input type="text" value={dimensionsInput} onChange={(e)=>setDimensionsInput(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-black" placeholder="clarity, technical_accuracy, empathy" />
+            <div className="relative">
+              <input type="text" value={dimensionsInput} onChange={(e)=>setDimensionsInput(e.target.value)} disabled={genLoading} aria-busy={genLoading} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-black" placeholder="clarity, technical_accuracy, empathy" />
+              {genLoading && (
+                <div className="pointer-events-none absolute inset-0 rounded-md bg-white/60">
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="h-3 w-56 rounded bg-gray-200 animate-pulse"></div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
           <div>
             <label className="block text-sm font-medium">Weights JSON (optional)</label>
-            <input type="text" value={weightsInput} onChange={(e)=>setWeightsInput(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-black" placeholder='{"clarity":0.2, "technical_accuracy":0.4, "empathy":0.2, "signals":0.2}' />
+            <div className="relative">
+              <input type="text" value={weightsInput} onChange={(e)=>setWeightsInput(e.target.value)} disabled={genLoading} aria-busy={genLoading} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-black" placeholder='{"clarity":0.2, "technical_accuracy":0.4, "empathy":0.2, "signals":0.2}' />
+              {genLoading && (
+                <div className="pointer-events-none absolute inset-0 rounded-md bg-white/60">
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="h-3 w-64 rounded bg-gray-200 animate-pulse"></div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
           <div className="md:col-span-2">
             <label className="block text-sm font-medium">Success signals (one per line)</label>
-            <textarea rows={4} value={successSignalsInput} onChange={(e)=>setSuccessSignalsInput(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-black" />
+            <div className="relative">
+              <textarea rows={4} value={successSignalsInput} onChange={(e)=>setSuccessSignalsInput(e.target.value)} disabled={genLoading} aria-busy={genLoading} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-black" />
+              {genLoading && (
+                <div className="pointer-events-none absolute inset-0 rounded-md bg-white/60">
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="animate-pulse space-y-2 p-2">
+                      <div className="h-3 w-64 rounded bg-gray-200"></div>
+                      <div className="h-3 w-52 rounded bg-gray-200"></div>
+                      <div className="h-3 w-56 rounded bg-gray-200"></div>
+                      <div className="h-3 w-40 rounded bg-gray-200"></div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
         <div>
