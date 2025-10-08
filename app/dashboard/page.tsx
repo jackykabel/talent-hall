@@ -413,12 +413,25 @@ export default function DashboardPage() {
                         <details open className="rounded-md border border-gray-200 p-3">
                           <summary className="cursor-pointer text-sm font-medium text-gray-700">Subscores</summary>
                           <div className="mt-2 space-y-2">
-                            {Object.entries(subs).map(([k,v]) => (
-                              <div key={k}>
-                                <div className="flex items-center justify-between text-xs"><span className="font-medium text-gray-700">{k}</span><span className="text-gray-600">{typeof v === 'number' ? v : '—'}/5</span></div>
-                                <div className="h-2 w-full rounded bg-gray-100"><div className="h-2 rounded bg-violet-500" style={{ width: `${Math.min(100, Math.max(0, (((Number(v)||0)/5)*100)))}%` }} /></div>
-                              </div>
-                            ))}
+                            {Object.entries(subs)
+                              .filter(([k]) => k !== 'signals')
+                              .sort((a, b) => {
+                                const ak = String(a[0])
+                                const bk = String(b[0])
+                                return ak.localeCompare(bk)
+                              })
+                              .map(([k, v]) => {
+                                const valueNum = typeof v === 'number' ? Number(v) : null
+                                const pct = Math.min(100, Math.max(0, (((valueNum || 0) / 5) * 100)))
+                                const label = k === 'technical_accuracy' ? 'technical accuracy' : k
+                                const barColor = 'bg-violet-500'
+                                return (
+                                  <div key={k}>
+                                    <div className="flex items-center justify-between text-xs"><span className="font-medium text-gray-700">{label}</span><span className="text-gray-600">{valueNum != null ? valueNum : '—'}/5</span></div>
+                                    <div className="h-2 w-full rounded bg-gray-100"><div className={`h-2 rounded ${barColor}`} style={{ width: `${pct}%` }} /></div>
+                                  </div>
+                                )
+                              })}
                           </div>
                         </details>
                       )
@@ -457,6 +470,49 @@ export default function DashboardPage() {
                     </details>
                   )}
                 </div>
+
+        {/* Success Signals */}
+        {(() => {
+          const rubricSignals: string[] = Array.isArray((app as any)?.rubric?.success_signals)
+            ? (app as any).rubric.success_signals
+            : []
+          if (!rubricSignals || rubricSignals.length === 0) return null
+          const matchedList: string[] = Array.isArray(app.signals_matched) ? app.signals_matched as string[] : []
+          const matched = new Set(matchedList.map(s => String(s).trim()))
+          const coveragePct = typeof app.signals_coverage === 'number' ? Math.round(app.signals_coverage * 100) : null
+          const subs: Record<string, number> | null = (app as any)?.subscores || (app?.reasons as any)?.subscores || null
+          const signalsScore: number | null = subs && typeof (subs as any)['signals'] === 'number' ? Number((subs as any)['signals']) : null
+          return (
+            <div className="rounded-md border border-amber-200 bg-amber-50 p-3">
+              <div className="flex items-center justify-between">
+                <div className="text-sm font-medium text-amber-900">Success Signals</div>
+                {coveragePct != null && (
+                  <div className="text-xs text-amber-900">{coveragePct}% coverage</div>
+                )}
+              </div>
+              {coveragePct != null && (
+                <div className="mt-2 h-2 w-full rounded bg-amber-100">
+                  <div className="h-2 rounded bg-amber-400" style={{ width: `${Math.min(100, Math.max(0, coveragePct))}%` }} />
+                </div>
+              )}
+              {signalsScore != null && (
+                <div className="mt-1 text-xs text-amber-900">Signals score: {signalsScore}/5</div>
+              )}
+              <ul className="mt-2 grid grid-cols-1 gap-1 md:grid-cols-2">
+                {rubricSignals.map((sig, idx) => {
+                  const key = String(sig).trim()
+                  const isMatched = matched.has(key)
+                  return (
+                    <li key={`${key}-${idx}`} className={`flex items-start gap-2 rounded px-2 py-1 ${isMatched ? 'bg-emerald-100 text-emerald-900' : 'bg-white text-amber-900 border border-amber-200'}`}>
+                      <span className={`mt-1 inline-block h-2.5 w-2.5 rounded-full ${isMatched ? 'bg-emerald-500' : 'bg-gray-300'}`} />
+                      <span className="text-sm">{sig}</span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )
+        })()}
 
                 {/* Rationale + evidence/submission */}
                 <div>

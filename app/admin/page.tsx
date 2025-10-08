@@ -58,7 +58,10 @@ export default function AdminPage() {
 
       const { data, error } = await supabase.from('challenge_config').insert([{ name, is_active: isActive, challenge_prompt: challengePrompt, rubric }]).select('*')
       if (error) throw error
-      setConfigs((prev) => [...(data || []), ...prev])
+      setConfigs((prev) => {
+        const updatedPrev = isActive ? prev.map(c => ({ ...c, is_active: false })) : prev
+        return [...(data || []), ...updatedPrev]
+      })
       setName('')
       setWeightsInput('')
       setError(null)
