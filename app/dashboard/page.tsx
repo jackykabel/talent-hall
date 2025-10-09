@@ -398,7 +398,7 @@ export default function DashboardPage() {
                 {app.has_cta && (<span className="rounded-full bg-fuchsia-100 px-2 py-1 text-xs text-fuchsia-800">CTA</span>)}
                 {typeof app.word_count === 'number' && (<span className="rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-800">{app.word_count} words</span>)}
                 {typeof app.signals_coverage === 'number' && (
-                  <span className="rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-900">Signals {(app.signals_coverage*100).toFixed(0)}%</span>
+                  <span className="rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-900">Signals {(app.signals_coverage*100).toFixed(0)}% (beta)</span>
                 )}
               </div>
 

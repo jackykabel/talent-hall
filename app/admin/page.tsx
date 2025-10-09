@@ -11,13 +11,14 @@ export default function AdminPage() {
   const [configs, setConfigs] = React.useState<any[]>([])
 
   // Form state
-  const [name, setName] = React.useState('Default Banking Tech Ops Rubric')
+  const [name, setName] = React.useState('Default Rubric')
   const [challengePrompt, setChallengePrompt] = React.useState('An internal stakeholder reports intermittent payment failures impacting priority clients; write a 150-word email to the business owner explaining impact, actions, and next steps.')
   const [dimensionsInput, setDimensionsInput] = React.useState('clarity, technical_accuracy, empathy')
   const [successSignalsInput, setSuccessSignalsInput] = React.useState('Quantify business impact\nClear rollback and comms plan\nAddresses compliance/regulatory constraints')
   const [weightsInput, setWeightsInput] = React.useState('')
   const [isActive, setIsActive] = React.useState(true)
   const [genLoading, setGenLoading] = React.useState(false)
+  const [industry, setIndustry] = React.useState<string>('banking technology operations/support')
 
   React.useEffect(() => {
     ;(async () => {
@@ -56,7 +57,7 @@ export default function AdminPage() {
         await supabase.from('challenge_config').update({ is_active: false }).eq('is_active', true)
       }
 
-      const { data, error } = await supabase.from('challenge_config').insert([{ name, is_active: isActive, challenge_prompt: challengePrompt, rubric }]).select('*')
+      const { data, error } = await supabase.from('challenge_config').insert([{ name, industry, is_active: isActive, challenge_prompt: challengePrompt, rubric }]).select('*')
       if (error) throw error
       setConfigs((prev) => {
         const updatedPrev = isActive ? prev.map(c => ({ ...c, is_active: false })) : prev
@@ -85,10 +86,11 @@ export default function AdminPage() {
   async function handleGenerate() {
     try {
       setGenLoading(true)
-      const r = await fetch('/api/generate-challenge', { method: 'GET' })
+      const r = await fetch(`/api/generate-challenge?industry=${encodeURIComponent(industry)}`, { method: 'GET' })
       if (!r.ok) return
       const data = await r.json()
       if (data?.challenge_prompt) setChallengePrompt(data.challenge_prompt)
+      if (typeof data?.industry === 'string' && data.industry) setIndustry(data.industry)
       if (Array.isArray(data?.dimensions) && data.dimensions.length > 0) {
         const keys = data.dimensions.map((d: any) => d?.key).filter((k: any) => typeof k === 'string' && k)
         if (keys.length > 0) setDimensionsInput(keys.join(', '))
@@ -125,6 +127,19 @@ export default function AdminPage() {
 
       <form onSubmit={handleCreate} className="space-y-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div>
+            <label className="block text-sm font-medium">Industry</label>
+            <select value={industry} onChange={(e)=>setIndustry(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-black">
+              <option value="banking technology operations/support">Banking Tech Ops / Support</option>
+              <option value="fintech">FinTech</option>
+              <option value="sales">Sales</option>
+              <option value="it">IT</option>
+              <option value="civil engineering">Civil Engineering</option>
+              <option value="engineering">Engineering (General)</option>
+              <option value="support">Customer Support</option>
+              <option value="devops">DevOps / SRE</option>
+            </select>
+          </div>
           <div>
             <label className="block text-sm font-medium">Config name</label>
             <input type="text" value={name} onChange={(e)=>setName(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-black" placeholder="e.g. Banking Tech Ops - Payments Incidents" required />

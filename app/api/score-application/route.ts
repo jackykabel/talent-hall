@@ -21,12 +21,36 @@ function extractJsonFromString(input: string): string {
   return input.trim();
 }
 
+// Best-effort JSON repair for occasional model formatting issues
+function tryParseJsonLoose(raw: string): any | null {
+  // Normalize smart quotes
+  let s = String(raw)
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'");
+  // Remove trailing commas before } or ]
+  s = s.replace(/,(\s*[}\]])/g, '$1');
+  try {
+    return JSON.parse(s);
+  } catch {}
+  // Convert single-quoted keys and values to double-quoted (conservatively)
+  s = s
+    // 'key': -> "key":
+    .replace(/'([^'"\n]+)'\s*:/g, '"$1":')
+    // : 'value' -> : "value"
+    .replace(/:\s*'([^'"\n]*)'/g, ': "$1"');
+  try {
+    return JSON.parse(s);
+  } catch {}
+  return null;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const responseText: string | undefined = body?.response_text;
     const challengePromptOverride: string | undefined = body?.challenge_prompt;
     const rubricInput: any = body?.rubric;
+    const industry: string | undefined = typeof body?.industry === 'string' ? body.industry : undefined;
     if (!responseText || typeof responseText !== "string") {
       return new Response(
         JSON.stringify({ error: "Missing or invalid response_text" }),
@@ -101,7 +125,7 @@ export async function POST(req: NextRequest) {
     }
     const dimensionKeys = dimensions.map(d => d.key);
 
-    const rubricText = `Score each dimension on a 1-5 scale:\n${dimensions.map(d => `- ${d.label || d.key}: ${d.description || ''}`.trim()).join('\n')}${successSignals.length ? `\n\nSuccess signals (non-exhaustive):\n${successSignals.map(s => `- ${s}`).join('\n')}` : ''}${weights ? `\n\nWeighting for final score (sum to 1): ${JSON.stringify(weights)}` : ''}`;
+    const rubricText = `Industry: ${industry || 'general'}\n\nScore each dimension on a 1-5 scale:\n${dimensions.map(d => `- ${d.label || d.key}: ${d.description || ''}`.trim()).join('\n')}${successSignals.length ? `\n\nSuccess signals (non-exhaustive):\n${successSignals.map(s => `- ${s}`).join('\n')}` : ''}${weights ? `\n\nWeighting for final score (sum to 1): ${JSON.stringify(weights)}` : ''}`;
 
     const systemPrompt =
       'You are an expert hiring assistant for technology operations and support roles in regulated banking environments. Evaluate the candidate\'s response to the challenge based on the rubric. Return subscores for each specified dimension (each 1-5), then compute a final score out of 100 using equal weighting unless weights are provided. If success signals are provided, include a dimension key named "signals" that reflects how well the response addresses those signals. Provide a brief, 2-sentence rationale. Additionally, return: (1) evidence: 2-4 short quotes/snippets from the candidate\'s response that justify your scoring, each tagged with its dimension key (including "signals" when applicable); (2) reasons: for each dimension, provide 1-2 concise bullets explaining the score. You MUST respond with ONLY a valid JSON object in the exact format: {"score": number, "rationale": "string", "subscores": {"<dimensionKey>": number}, "evidence": [{"quote": string, "dimension": "<dimensionKey>"}], "reasons": {"<dimensionKey>": string[]}}. Do not include any other text or markdown.';
@@ -137,10 +161,15 @@ export async function POST(req: NextRequest) {
     try {
       parsed = JSON.parse(cleaned);
     } catch {
-      return new Response(
-        JSON.stringify({ error: "Failed to parse Gemini JSON", raw: text }),
-        { status: 502, headers: { "Content-Type": "application/json" } },
-      );
+      const loose = tryParseJsonLoose(cleaned);
+      if (loose) {
+        parsed = loose;
+      } else {
+        return new Response(
+          JSON.stringify({ error: "Failed to parse Gemini JSON", raw: text }),
+          { status: 502, headers: { "Content-Type": "application/json" } },
+        );
+      }
     }
 
     const score = Number(parsed?.score);
@@ -158,10 +187,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Backward-compatible direct fields, when present in subscores
-    const clarity = subscores && typeof subscores['clarity'] === 'number' ? Number(subscores['clarity']) : null;
-    const technical_accuracy = subscores && typeof subscores['technical_accuracy'] === 'number' ? Number(subscores['technical_accuracy']) : null;
-    const empathy = subscores && typeof subscores['empathy'] === 'number' ? Number(subscores['empathy']) : null;
+    // Backward-compatible direct fields, when present in subscores (map spaced keys too)
+    function pickNum(obj: any, key: string): number | null {
+      return obj && typeof obj[key] === 'number' ? Number(obj[key]) : null
+    }
+    const clarity = subscores ? (pickNum(subscores, 'clarity')) : null
+    const technical_accuracy = subscores ? (pickNum(subscores, 'technical_accuracy') ?? pickNum(subscores, 'technical accuracy')) : null
+    const empathy = subscores ? (pickNum(subscores, 'empathy')) : null
     // additional deterministic metrics from the raw candidate response
     const cleanedResponse = String(responseText || "").trim();
     const words = cleanedResponse.length ? cleanedResponse.split(/\s+/).filter(Boolean) : [];
@@ -197,7 +229,7 @@ export async function POST(req: NextRequest) {
       : []
     const signals_coverage = successSignals.length ? matchedSignals.length / successSignals.length : null
 
-    return new Response(JSON.stringify({ score, rationale, clarity, technical_accuracy, empathy, subscores, rubric: { dimensions, weights: weights || undefined, success_signals: successSignals.length ? successSignals : undefined }, word_count, length_delta, within_target, has_greeting, has_cta, evidence, reasons, signals_coverage, signals_matched: matchedSignals }), {
+    return new Response(JSON.stringify({ score, rationale, clarity, technical_accuracy, empathy, subscores, rubric: { dimensions, weights: weights || undefined, success_signals: successSignals.length ? successSignals : undefined, industry: industry || undefined }, word_count, length_delta, within_target, has_greeting, has_cta, evidence, reasons, signals_coverage, signals_matched: matchedSignals }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });

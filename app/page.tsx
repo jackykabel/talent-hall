@@ -29,6 +29,8 @@ export default function ApplyPage() {
   // Active config from DB
   const [activeConfigId, setActiveConfigId] = React.useState<string | null>(null)
   const [activeRubric, setActiveRubric] = React.useState<any | null>(null)
+  const [activeIndustry, setActiveIndustry] = React.useState<string | null>(null)
+  const [pageTitle, setPageTitle] = React.useState<string>('Apply')
 
   React.useEffect(() => {
     // detect admin mode from query (?admin=1)
@@ -53,6 +55,15 @@ export default function ApplyPage() {
         if (active) {
           setActiveConfigId(active.id)
           setActiveRubric(active.rubric || null)
+          if (typeof active.industry === 'string' && active.industry.trim().length > 0) {
+            setActiveIndustry(active.industry)
+          }
+          if (typeof active.industry === 'string' && active.industry.trim().length > 0) {
+            const nice = active.industry.replace(/\b\w/g, (c: string) => c.toUpperCase())
+            setPageTitle(`Apply for ${nice} role`)
+          } else {
+            setPageTitle('Apply')
+          }
           if (active.challenge_prompt && String(active.challenge_prompt).trim().length > 0) {
             setChallengePrompt(active.challenge_prompt)
             window.localStorage.setItem(CHALLENGE_STORAGE_KEY, active.challenge_prompt)
@@ -105,7 +116,7 @@ export default function ApplyPage() {
       const apiResp = await fetch('/api/score-application', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ response_text: responseText, challenge_prompt: customChallenge.trim() ? customChallenge : challengePrompt, rubric: rubricForRequest }),
+        body: JSON.stringify({ response_text: responseText, challenge_prompt: customChallenge.trim() ? customChallenge : challengePrompt, rubric: rubricForRequest, industry: activeIndustry || undefined }),
       })
       if (!apiResp.ok) {
         const err = await apiResp.json().catch(() => ({}))
@@ -193,7 +204,7 @@ export default function ApplyPage() {
         </div>
       )}
       <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold">Apply for Tech Support role</h1>
+        <h1 className="text-3xl font-bold">{pageTitle}</h1>
         <Link href="/dashboard" className="inline-flex items-center rounded-md border border-gray-300 px-3 py-2 text-sm font-medium hover:bg-gray-50">View Dashboard</Link>
       </div>
       <div className="rounded-lg border border-gray-200 p-4">

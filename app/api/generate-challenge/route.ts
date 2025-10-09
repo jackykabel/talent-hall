@@ -5,7 +5,7 @@ import { formatPrivateKey } from '../../../lib/utils/formatter'
 
 export const runtime = 'nodejs'
 
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
   try {
     const auth = new GoogleAuth({
       credentials: {
@@ -38,8 +38,13 @@ export async function GET(_req: NextRequest) {
       return input.trim()
     }
 
-    const system = 'You are an assistant that generates realistic banking technology operations/support assessments. You output compact JSON only.'
-    const prompt = `Generate one realistic email-writing challenge AND a compact evaluation scaffold.
+    const industry = (req.nextUrl.searchParams.get('industry') || '').toLowerCase()
+    const industryHint = industry && ['banking','fintech','sales','it','civil engineering','engineering','support','devops'].includes(industry)
+      ? industry
+      : 'banking technology operations/support'
+
+    const system = 'You are an assistant that generates realistic assessments. You output compact JSON only.'
+    const prompt = `Generate one realistic ${industryHint} email-writing challenge AND a compact evaluation scaffold.
 Constraints for challenge:
 - One sentence, <= 220 characters
 - Vary scenario (incident/outage, payments failure, security/fraud alert, regulatory/audit request, change rollback, data reconciliation, SLA breach, vendor dependency, multi-stakeholder coordination)
@@ -53,7 +58,7 @@ Return ONLY valid JSON in the exact format:
   "weights"?: { "<dimensionKey>": number }
 }
 
-Rules:
+ Rules:
 - Use exactly 3 dimensions tailored to the scenario (e.g., clarity, technical accuracy, empathy, stakeholder management, risk mitigation, signals)
 - Provide exactly 3 concise success_signals (short phrases)
 - Do NOT use underscores in dimension keys; use human-friendly words (e.g., "technical accuracy", not "technical_accuracy")
@@ -94,14 +99,14 @@ Rules:
         : []
       const weights = parsed.weights && typeof parsed.weights === 'object' ? parsed.weights : undefined
       if (challenge) {
-        return new Response(JSON.stringify({ challenge_prompt: challenge, dimensions, success_signals, weights }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+        return new Response(JSON.stringify({ industry: industryHint, challenge_prompt: challenge, dimensions, success_signals, weights }), { status: 200, headers: { 'Content-Type': 'application/json' } })
       }
     }
 
     // Fallback: try to salvage a challenge sentence from raw text
     const fallbackChallenge = String((text || '').replace(/^"|"$/g, '')).trim()
     if (fallbackChallenge) {
-      return new Response(JSON.stringify({ challenge_prompt: fallbackChallenge, dimensions: [], success_signals: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      return new Response(JSON.stringify({ industry: industryHint, challenge_prompt: fallbackChallenge, dimensions: [], success_signals: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
 
     return new Response(JSON.stringify({ error: 'Failed to generate challenge payload' }), { status: 502, headers: { 'Content-Type': 'application/json' } })

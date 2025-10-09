@@ -36,6 +36,7 @@ alter table if exists public.application add column if not exists subscores json
 alter table if exists public.application add column if not exists rubric jsonb;
 alter table if exists public.application add column if not exists signals_coverage numeric;
 alter table if exists public.application add column if not exists signals_matched jsonb;
+alter table if exists public.challenge_config add column if not exists industry text;
 
 -- Optional: indexes to support querying JSONB fields (safe if already present)
 create index if not exists application_subscores_gin on public.application using gin (subscores);
@@ -46,6 +47,7 @@ create table if not exists public.challenge_config (
   id uuid primary key default gen_random_uuid(),
   created_at timestamp with time zone not null default timezone('utc'::text, now()),
   name text not null,
+  industry text,
   is_active boolean not null default false,
   challenge_prompt text,
   rubric jsonb -- { dimensions: [{key,label?,description?}], success_signals: string[], weights: {key:number} }
